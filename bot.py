@@ -53,6 +53,24 @@ REMINDER_TICK_INTERVAL = 30
 _CALLBACK_COOLDOWN = 1.0
 _recent_callbacks = {}
 
+_RATE_BUCKET_SECONDS = 1.0
+_RATE_PER_MINUTE = 20
+_user_last_action = {}
+
+
+def _is_rate_limited(chat_id):
+    """True, если пользователь шлёт действия слишком часто."""
+    now = time.monotonic()
+    last, hist = _user_last_action.get(chat_id, (0.0, []))
+    if now - last < _RATE_BUCKET_SECONDS:
+        return True
+    hist = [t for t in hist if now - t < 60]
+    if len(hist) >= _RATE_PER_MINUTE:
+        return True
+    hist.append(now)
+    _user_last_action[chat_id] = (now, hist)
+    return False
+
 
 def _is_duplicate_callback(chat_id, data):
     """True, если тот же callback уже был < _CALLBACK_COOLDOWN сек назад."""
@@ -97,7 +115,13 @@ def _arguments(message):
 
 
 def _menu_keyboard():
-    """Собирает inline-клавиатуру с основными действиями."""
+    """Собирает inline-клавиатуру с основными действиями.
+
+    Лимиты (правило):
+      reply — ≤6 кнопок, ≤3 ряда, нижний ряд — 🏠 Меню.
+      inline — ≤3 кнопки в ряд, ≤3 ряда. Больше → пагинация.
+      label ≤15 символов.
+    """
     keyboard = InlineKeyboardMarkup()
     keyboard.row(
         InlineKeyboardButton('💱 Валюта', callback_data='menu:currency'),
@@ -111,7 +135,13 @@ def _menu_keyboard():
 
 
 def _reply_keyboard():
-    """Собирает постоянную панель быстрых кнопок под полем ввода."""
+    """Собирает постоянную панель быстрых кнопок под полем ввода.
+
+    Лимиты (правило):
+      reply — ≤6 кнопок, ≤3 ряда, нижний ряд — 🏠 Меню.
+      inline — ≤3 кнопки в ряд, ≤3 ряда. Больше → пагинация.
+      label ≤15 символов.
+    """
     keyboard = ReplyKeyboardMarkup(
         resize_keyboard=True,
         is_persistent=True,
@@ -403,6 +433,17 @@ def register_handlers(bot, storage, config):
             bot, message.chat.id, commands.help_answer, parse_mode='HTML'
         )
 
+    @bot.message_handler(
+        func=lambda message: bool(message.text)
+        and message.text in MENU_BUTTONS
+    )
+    def handle_menu_button(message):
+        if _is_rate_limited(message.chat.id):
+            return
+        _run_menu_action(
+            bot, storage, message.chat.id, MENU_BUTTONS[message.text]
+        )
+
     _register_subscription_handlers(bot, storage, config)
     _register_reminder_handlers(bot, storage)
 
@@ -492,6 +533,12 @@ def _handle_callback(bot, storage, call):
     if _is_duplicate_callback(chat_id, data):
         try:
             bot.answer_callback_query(call.id, text='⏳ Уже обрабатываю…')
+        except Exception:
+            pass
+        return
+    if _is_rate_limited(chat_id):
+        try:
+            bot.answer_callback_query(call.id, text='⏳ Слишком часто')
         except Exception:
             pass
         return
