@@ -94,6 +94,7 @@ def _register_commands(bot):
             BotCommand('start', '🏠 Главное меню'),
             BotCommand('menu', '🏠 Главное меню'),
             BotCommand('help', '❓ Справка'),
+            BotCommand('server', '🖥 Мой сервер'),
             BotCommand('now', '💱 Мгновенное значение (/now USD)'),
             BotCommand('track', '🔔 Уведомление (/track USD 90)'),
             BotCommand('list', '📋 Мои уведомления'),
@@ -155,7 +156,10 @@ def _reply_keyboard():
         KeyboardButton('🔔 Уведомления'),
         KeyboardButton('❓ Помощь'),
     )
-    keyboard.row(KeyboardButton('🏠 Меню'))
+    keyboard.row(
+        KeyboardButton('🖥 Мой сервер'),
+        KeyboardButton('🏠 Меню'),
+    )
     return keyboard
 
 
@@ -164,6 +168,7 @@ MENU_BUTTONS = {
     '🌤 Погода': 'weather',
     '🔔 Уведомления': 'list',
     '❓ Помощь': 'help',
+    '🖥 Мой сервер': 'server',
     '🏠 Меню': 'home',
 }
 
@@ -426,6 +431,10 @@ def register_handlers(bot, storage, config):
     @bot.message_handler(commands=['menu'])
     def handle_menu(message):
         _run_menu_action(bot, storage, message.chat.id, 'home')
+
+    @bot.message_handler(commands=['server'])
+    def handle_server(message):
+        _run_menu_action(bot, storage, message.chat.id, 'server')
 
     @bot.message_handler(commands=['help'])
     def handle_help(message):
