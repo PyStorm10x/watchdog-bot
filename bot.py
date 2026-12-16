@@ -54,11 +54,11 @@ def _menu_keyboard():
     """Собирает inline-клавиатуру с основными действиями."""
     keyboard = InlineKeyboardMarkup()
     keyboard.row(
-        InlineKeyboardButton('💱 Курсы', callback_data='menu:currency'),
+        InlineKeyboardButton('💱 Валюта', callback_data='menu:currency'),
         InlineKeyboardButton('🌤 Погода', callback_data='menu:weather'),
     )
     keyboard.row(
-        InlineKeyboardButton('🖥 Сервер', callback_data='menu:server'),
+        InlineKeyboardButton('🖥 Мой сервер', callback_data='menu:server'),
         InlineKeyboardButton('❓ Помощь', callback_data='menu:help'),
     )
     return keyboard

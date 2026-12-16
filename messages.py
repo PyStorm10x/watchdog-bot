@@ -4,7 +4,7 @@
 с parse_mode='HTML'.
 """
 
-DEFAULT_CITY = 'Минск'
+DEFAULT_CITY = 'Могилев'
 
 START = (
     'Привет! Я <b>Bot Watchdog</b> — слежу за тем, что важно, '
