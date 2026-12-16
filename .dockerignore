@@ -1,0 +1,27 @@
+# Секреты и локальные данные
+.env
+.env.*
+data/
+
+# Логи и кэши
+*.log
+bot.log*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Служебные каталоги и файлы репозитория
+.git/
+.gitignore
+.dockerignore
+.venv/
+venv/
+env/
+tests/
+docs/
+plans/
+.idea/
+.vscode/

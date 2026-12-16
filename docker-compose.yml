@@ -1,0 +1,17 @@
+# Запуск Bot Watchdog на VPS: docker compose up -d
+# Секреты берутся из файла .env рядом с этим файлом (только на сервере).
+services:
+  bot:
+    # Образ из GHCR (собирается в GitHub Actions).
+    image: ghcr.io/pystorm10x/watchdog-bot:latest
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_PATH: /app/data/bot.db
+    volumes:
+      - bot_data:/app/data
+
+volumes:
+  bot_data:
