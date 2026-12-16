@@ -206,7 +206,7 @@ def _show_projects(bot, chat_id, edit_message_id=None):
 
 def _edit_or_send(bot, chat_id, message_id, text,
                   reply_markup=None, parse_mode=None):
-    """Правит сообщение, если задан message_id; иначе шлёт новое."""
+    """Редактирует сообщение, если возможно; иначе шлёт новое."""
     if not message_id:
         bot.send_message(chat_id, text, reply_markup=reply_markup,
                          parse_mode=parse_mode)
@@ -216,25 +216,44 @@ def _edit_or_send(bot, chat_id, message_id, text,
             chat_id=chat_id, message_id=message_id, text=text,
             reply_markup=reply_markup, parse_mode=parse_mode,
         )
+        return
     except Exception as error:
+        # message is not modified — не ошибка, просто не дублируем
+        if 'message is not modified' in str(error).lower():
+            return
         logger.debug('edit_message_text failed, sending new: %s', error)
-        bot.send_message(chat_id, text, reply_markup=reply_markup,
-                         parse_mode=parse_mode)
+    bot.send_message(chat_id, text, reply_markup=reply_markup,
+                     parse_mode=parse_mode)
 
 
 def _send_result(bot, chat_id, producer, parse_mode=None,
-                 edit_message_id=None):
-    """Отправляет результат команды или дружелюбную подсказку."""
+                 reply_markup=None, edit_message_id=None):
+    """Отправляет результат команды; producer → str или (str, markup)."""
     try:
-        text = producer()
+        bot.send_chat_action(chat_id, 'typing')
+    except Exception:
+        pass
+    try:
+        result = producer()
     except commands.CommandError as error:
         bot.send_message(chat_id, str(error))
+        return
     except Exception as error:
         logger.error('Сбой обработки команды: %s', error, exc_info=True)
         bot.send_message(chat_id, GENERIC_ERROR)
+        return
+    if isinstance(result, tuple) and len(result) == 2:
+        text, markup = result
+        if markup is not None:
+            reply_markup = markup
     else:
+        text = result
+    if edit_message_id:
         _edit_or_send(bot, chat_id, edit_message_id, text,
-                      parse_mode=parse_mode)
+                      reply_markup=reply_markup, parse_mode=parse_mode)
+    else:
+        bot.send_message(chat_id, text, parse_mode=parse_mode,
+                         reply_markup=reply_markup)
 
 
 def _handle_start(bot, storage, message):

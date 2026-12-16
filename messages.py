@@ -4,6 +4,18 @@
 с parse_mode='HTML'.
 """
 
+EMOJI_CURRENCY = '💱'
+EMOJI_WEATHER = '🌤'
+EMOJI_REMINDER = '⏰'
+EMOJI_NOTIFY = '🔔'
+EMOJI_SERVER = '🖥'
+EMOJI_MENU = '🏠'
+EMOJI_LIST = '📋'
+EMOJI_ADD = '➕'
+EMOJI_REMOVE = '❌'
+EMOJI_OK = '✅'
+EMOJI_ERROR = '⚠️'
+
 DEFAULT_CITY = 'Могилев'
 
 START = (
@@ -12,13 +24,13 @@ START = (
     '<b>Что я умею прямо сейчас:</b>\n'
     '• 💱 Валюта и крипта — <code>/now USD</code> '
     '(любая валюта: EUR, CNY, BTC…)\n'
-    '• 🌤 Погода — <code>/now погода Минск</code> (любой город)\n'
+    '• 🌤 Погода — <code>/now погода Могилев</code> (любой город)\n'
     '• 🖥 Сервер — ссылки на мои проекты\n'
     '• ⏰ Напоминания — <code>/remind 2025-12-20 14:30 '
     'Позвонить маме</code> (UTC)\n'
     '• 🔔 Уведомления:\n'
     '     <code>/track USD 90</code> — сообщу о курсе\n'
-    '     <code>/track погода Минск дождь</code> — сообщу о погоде\n\n'
+    '     <code>/track погода Могилев дождь</code> — сообщу о погоде\n\n'
     'Погодные условия на выбор: дождь, снег, гроза, ясно, облачно.\n'
     'Список кодов валют — в /help'
 )
@@ -40,8 +52,8 @@ HELP_CURRENCY = (
 
 HELP_WEATHER = (
     '\n\n🌤 <b>Погода</b>\n'
-    '<code>/now погода Минск</code> — погода в городе\n'
-    '<code>/track погода Минск дождь</code> — уведомлю о дожде\n'
+    '<code>/now погода Могилев</code> — погода в городе\n'
+    '<code>/track погода Могилев дождь</code> — уведомлю о дожде\n'
     'Условия: дождь, снег, гроза, ясно, облачно'
 )
 

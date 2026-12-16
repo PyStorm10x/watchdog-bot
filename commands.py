@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from exceptions import BotError
-from messages import help_text
+from messages import EMOJI_LIST, EMOJI_MENU, help_text
 from projects import PROJECTS
 from sources import build_source
 
@@ -40,6 +40,23 @@ def projects_keyboard():
     return keyboard
 
 
+def _nav_keyboard(list_action='list', menu_action='home'):
+    """Собирает навигационные inline-кнопки: список + меню."""
+    keyboard = InlineKeyboardMarkup()
+    row = []
+    if list_action:
+        row.append(InlineKeyboardButton(
+            f'{EMOJI_LIST} Список', callback_data=f'menu:{list_action}',
+        ))
+    if menu_action:
+        row.append(InlineKeyboardButton(
+            f'{EMOJI_MENU} Меню', callback_data=f'menu:{menu_action}',
+        ))
+    if row:
+        keyboard.row(*row)
+    return keyboard
+
+
 def now_answer(arguments):
     """Формирует мгновенный ответ для команды /now."""
     source_type, params = _parse_now(arguments)
@@ -59,26 +76,27 @@ def help_answer():
 
 
 def create_subscription(storage, chat_id, arguments, config):
-    """Создаёт уведомление и возвращает подтверждение."""
+    """Создаёт уведомление и возвращает подтверждение с кнопками."""
     source_type, params = _parse_track(arguments, chat_id, config)
     sub_id = storage.add_subscription(chat_id, source_type, params)
-    return 'Готово! Уведомление №{0} создано.\n{1}'.format(
+    text = 'Готово! Уведомление №{0} создано.\n{1}'.format(
         sub_id, describe_subscription(source_type, params)
     )
+    return text, _nav_keyboard('list')
 
 
-def list_answer(storage, chat_id):
+def list_answer(storage, chat_id, page=1, page_size=5):
     """Возвращает список уведомлений пользователя."""
     subscriptions = storage.list_subscriptions(chat_id)
     if not subscriptions:
-        return 'У вас пока нет уведомлений.\nПример: /track USD 90'
+        return ('У вас пока нет уведомлений.\nПример: /track USD 90', None)
     lines = ['Ваши уведомления:']
     for sub in subscriptions:
         lines.append('№{0} — {1}'.format(
             sub['id'],
             describe_subscription(sub['source_type'], sub['params']),
         ))
-    return '\n'.join(lines)
+    return '\n'.join(lines), None
 
 
 def unsubscribe_answer(storage, chat_id, arguments):
@@ -92,7 +110,10 @@ def unsubscribe_answer(storage, chat_id, arguments):
             'Номер уведомления — это число. Пример: /unsubscribe 3'
         )
     if storage.deactivate_subscription(chat_id, sub_id):
-        return 'Уведомление №{0} отключено.'.format(sub_id)
+        return (
+            'Уведомление №{0} отключено.'.format(sub_id),
+            _nav_keyboard('list'),
+        )
     raise CommandError(
         'Уведомление №{0} не найдено. Посмотреть список: /list'.format(sub_id)
     )
@@ -120,7 +141,9 @@ def _parse_now(arguments):
     if first in WEATHER_WORDS:
         city = ' '.join(arguments[1:]).strip()
         if not city:
-            raise CommandError('Укажите город. Пример: /now погода Минск')
+            raise CommandError(
+                'Укажите город. Пример: /now погода Могилев'
+            )
         return 'weather', {'city': city}
     return 'currency', {'code': first.upper()}
 
@@ -142,17 +165,20 @@ def _parse_weather(arguments):
     if len(arguments) < 3:
         raise CommandError(
             'Формат: /track погода Город условие. '
-            'Пример: /track погода Минск дождь'
+            'Пример: /track погода Могилев дождь'
         )
     condition = arguments[-1].lower()
     if condition not in CONDITIONS:
         raise CommandError(
-            'Условие может быть: {0}. Пример: /track погода Минск дождь'
+            'Условие может быть: {0}. '
+            'Пример: /track погода Могилев дождь'
             .format(', '.join(CONDITIONS))
         )
     city = ' '.join(arguments[1:-1]).strip()
     if not city:
-        raise CommandError('Укажите город. Пример: /track погода Минск дождь')
+        raise CommandError(
+            'Укажите город. Пример: /track погода Могилев дождь'
+        )
     return 'weather', {'city': city, 'condition': condition}
 
 
@@ -211,26 +237,27 @@ def _parse_remind(arguments):
 
 
 def create_reminder(storage, chat_id, arguments):
-    """Создаёт напоминание и возвращает подтверждение."""
+    """Создаёт напоминание и возвращает подтверждение с кнопками."""
     text, remind_at_iso = _parse_remind(arguments)
     rid = storage.add_reminder(chat_id, text, remind_at_iso)
-    return 'Напоминание №{0} создано (UTC): {1}\n{2}'.format(
+    answer = 'Напоминание №{0} создано (UTC): {1}\n{2}'.format(
         rid, remind_at_iso, text
     )
+    return answer, _nav_keyboard('reminders')
 
 
-def reminders_list_answer(storage, chat_id):
+def reminders_list_answer(storage, chat_id, page=1, page_size=5):
     """Возвращает список активных напоминаний пользователя."""
     reminders = storage.list_reminders(chat_id, only_pending=True)
     if not reminders:
         return ('У вас нет активных напоминаний.\n'
-                'Пример: /remind 2025-12-20 14:30 Позвонить маме')
+                'Пример: /remind 2025-12-20 14:30 Позвонить маме', None)
     lines = ['Ваши напоминания (время UTC):']
     for r in reminders:
         lines.append('№{0} — {1}: {2}'.format(
             r['id'], r['remind_at'], r['text']
         ))
-    return '\n'.join(lines)
+    return '\n'.join(lines), None
 
 
 def cancel_reminder_answer(storage, chat_id, arguments):
@@ -246,7 +273,10 @@ def cancel_reminder_answer(storage, chat_id, arguments):
             'Номер — число. Пример: /cancel_reminder 3'
         )
     if storage.cancel_reminder(chat_id, rid):
-        return 'Напоминание №{0} отменено.'.format(rid)
+        return (
+            'Напоминание №{0} отменено.'.format(rid),
+            _nav_keyboard('reminders'),
+        )
     raise CommandError(
         'Напоминание №{0} не найдено. Список: /reminders'.format(rid)
     )

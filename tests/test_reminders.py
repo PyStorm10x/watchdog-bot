@@ -60,13 +60,18 @@ def test_parse_remind():
 def test_reminder_commands_flow(tmp_path):
     """Команды создают, показывают и отменяют напоминание."""
     storage = Storage(str(tmp_path / 'bot.db'))
-    answer = create_reminder(
+    answer, keyboard = create_reminder(
         storage, 7, ['2025-12-20', '14:30', 'Позвонить', 'маме']
     )
     assert 'Напоминание №1' in answer
-    assert 'Позвонить маме' in reminders_list_answer(storage, 7)
-    assert 'отменено' in cancel_reminder_answer(storage, 7, ['1'])
-    assert 'нет активных' in reminders_list_answer(storage, 7)
+    assert keyboard is not None
+    reminders_text, _ = reminders_list_answer(storage, 7)
+    assert 'Позвонить маме' in reminders_text
+    cancel_text, cancel_keyboard = cancel_reminder_answer(storage, 7, ['1'])
+    assert 'отменено' in cancel_text
+    assert cancel_keyboard is not None
+    empty_text, _ = reminders_list_answer(storage, 7)
+    assert 'нет активных' in empty_text
     with pytest.raises(CommandError):
         cancel_reminder_answer(storage, 7, ['1'])
     storage.close()

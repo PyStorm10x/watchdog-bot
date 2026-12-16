@@ -74,10 +74,13 @@ def test_help_answer_on_source_failure(monkeypatch):
 def test_track_currency_default_direction(tmp_path):
     """Порог без направления трактуется как «выше»."""
     storage = Storage(str(tmp_path / 'bot.db'))
-    message = create_subscription(storage, 1, ['USD', '90'], FakeConfig())
+    message, keyboard = create_subscription(
+        storage, 1, ['USD', '90'], FakeConfig()
+    )
     params = storage.list_subscriptions(1)[0]['params']
     assert params['direction'] == 'above'
     assert 'USD' in message
+    assert keyboard is not None
     storage.close()
 
 
@@ -113,10 +116,14 @@ def test_list_and_unsubscribe(tmp_path):
     """Список показывает подписку, отписка её убирает."""
     storage = Storage(str(tmp_path / 'bot.db'))
     create_subscription(storage, 1, ['USD', '90'], FakeConfig())
-    assert 'USD' in list_answer(storage, 1)
+    text, _ = list_answer(storage, 1)
+    assert 'USD' in text
     sub_id = storage.list_subscriptions(1)[0]['id']
-    assert 'отключено' in unsubscribe_answer(storage, 1, [str(sub_id)])
-    assert list_answer(storage, 1).startswith('У вас пока нет уведомлений')
+    unsub_text, keyboard = unsubscribe_answer(storage, 1, [str(sub_id)])
+    assert 'отключено' in unsub_text
+    assert keyboard is not None
+    empty_text, _ = list_answer(storage, 1)
+    assert empty_text.startswith('У вас пока нет уведомлений')
     storage.close()
 
 
