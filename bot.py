@@ -17,7 +17,12 @@ import threading
 
 import telebot
 from telebot import util
-from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup
+from telebot.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
 
 import commands
 from config import Config
@@ -64,7 +69,110 @@ def _menu_keyboard():
     return keyboard
 
 
-def _send_result(bot, chat_id, producer, parse_mode=None):
+def _reply_keyboard():
+    """Собирает постоянную панель быстрых кнопок под полем ввода."""
+    keyboard = ReplyKeyboardMarkup(
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder='Выберите действие или введите команду…',
+    )
+    keyboard.row(
+        KeyboardButton('💱 Курс'),
+        KeyboardButton('🌤 Погода'),
+    )
+    keyboard.row(
+        KeyboardButton('🔔 Уведомления'),
+        KeyboardButton('❓ Помощь'),
+    )
+    keyboard.row(KeyboardButton('🏠 Меню'))
+    return keyboard
+
+
+MENU_BUTTONS = {
+    '💱 Курс': 'currency',
+    '🌤 Погода': 'weather',
+    '🔔 Уведомления': 'list',
+    '❓ Помощь': 'help',
+    '🏠 Меню': 'home',
+}
+
+
+def _run_menu_action(bot, storage, chat_id, action, arg=None,
+                     edit_message_id=None):
+    """Выполняет действие меню: общее для inline-кнопок и reply-панели.
+
+    action: currency, weather, list, reminders, server, help, home.
+    arg: опциональный аргумент (номер id, номер страницы).
+    edit_message_id: если задан — редактировать это сообщение, иначе — новое.
+    """
+    if action == 'currency':
+        _send_result(bot, chat_id, lambda: commands.now_answer(['USD']),
+                     edit_message_id=edit_message_id)
+    elif action == 'weather':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.now_answer(['погода', DEFAULT_CITY]),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'list':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.list_answer(storage, chat_id),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'reminders':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.reminders_list_answer(storage, chat_id),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'server':
+        _show_projects(bot, chat_id, edit_message_id=edit_message_id)
+    elif action == 'help':
+        _send_result(bot, chat_id, commands.help_answer, parse_mode='HTML',
+                     edit_message_id=edit_message_id)
+    elif action == 'home':
+        bot.send_message(
+            chat_id, START, reply_markup=_menu_keyboard(), parse_mode='HTML',
+        )
+
+
+def _show_projects(bot, chat_id, edit_message_id=None):
+    """Показывает список проектов на сервере."""
+    try:
+        keyboard = commands.projects_keyboard()
+    except Exception as error:
+        logger.error('Не удалось собрать список проектов: %s', error)
+        bot.send_message(chat_id, GENERIC_ERROR)
+        return
+    try:
+        _edit_or_send(bot, chat_id, edit_message_id, 'Проекты на сервере:',
+                      reply_markup=keyboard)
+    except Exception as error:
+        logger.error('Не удалось отправить список проектов: %s', error)
+        bot.send_message(chat_id, GENERIC_ERROR)
+
+
+def _edit_or_send(bot, chat_id, message_id, text,
+                  reply_markup=None, parse_mode=None):
+    """Правит сообщение, если задан message_id; иначе шлёт новое."""
+    if not message_id:
+        bot.send_message(chat_id, text, reply_markup=reply_markup,
+                         parse_mode=parse_mode)
+        return
+    try:
+        bot.edit_message_text(
+            chat_id=chat_id, message_id=message_id, text=text,
+            reply_markup=reply_markup, parse_mode=parse_mode,
+        )
+    except Exception as error:
+        logger.debug('edit_message_text failed, sending new: %s', error)
+        bot.send_message(chat_id, text, reply_markup=reply_markup,
+                         parse_mode=parse_mode)
+
+
+def _send_result(bot, chat_id, producer, parse_mode=None,
+                 edit_message_id=None):
     """Отправляет результат команды или дружелюбную подсказку."""
     try:
         text = producer()
@@ -74,7 +182,8 @@ def _send_result(bot, chat_id, producer, parse_mode=None):
         logger.error('Сбой обработки команды: %s', error, exc_info=True)
         bot.send_message(chat_id, GENERIC_ERROR)
     else:
-        bot.send_message(chat_id, text, parse_mode=parse_mode)
+        _edit_or_send(bot, chat_id, edit_message_id, text,
+                      parse_mode=parse_mode)
 
 
 def register_handlers(bot, storage, config):
@@ -85,8 +194,13 @@ def register_handlers(bot, storage, config):
         bot.send_message(
             message.chat.id,
             START,
-            reply_markup=_menu_keyboard(),
+            reply_markup=_reply_keyboard(),
             parse_mode='HTML',
+        )
+        bot.send_message(
+            message.chat.id,
+            'Или выберите действие кнопкой:',
+            reply_markup=_menu_keyboard(),
         )
 
     @bot.message_handler(commands=['help'])
@@ -127,11 +241,20 @@ def register_handlers(bot, storage, config):
             ),
         )
 
+    @bot.message_handler(
+        func=lambda message: bool(message.text)
+        and message.text in MENU_BUTTONS
+    )
+    def handle_menu_button(message):
+        _run_menu_action(
+            bot, storage, message.chat.id, MENU_BUTTONS[message.text]
+        )
+
     _register_reminder_handlers(bot, storage)
 
     @bot.callback_query_handler(func=lambda call: True)
     def handle_callback(call):
-        _handle_callback(bot, call)
+        _handle_callback(bot, storage, call)
 
 
 def _register_reminder_handlers(bot, storage):
@@ -163,7 +286,7 @@ def _register_reminder_handlers(bot, storage):
         )
 
 
-def _handle_callback(bot, call):
+def _handle_callback(bot, storage, call):
     """Обрабатывает нажатия кнопок меню."""
     chat_id = call.message.chat.id
     try:
@@ -171,25 +294,7 @@ def _handle_callback(bot, call):
     except Exception as error:
         logger.debug('Не удалось ответить на callback: %s', error)
     action = (call.data or '').split(':')[-1]
-    if action == 'currency':
-        _send_result(bot, chat_id, lambda: commands.now_answer(['USD']))
-    elif action == 'weather':
-        _send_result(
-            bot, chat_id,
-            lambda: commands.now_answer(['погода', DEFAULT_CITY]),
-        )
-    elif action == 'server':
-        try:
-            bot.send_message(
-                chat_id,
-                'Проекты на сервере:',
-                reply_markup=commands.projects_keyboard(),
-            )
-        except Exception as error:
-            logger.error('Не удалось отправить список проектов: %s', error)
-            bot.send_message(chat_id, GENERIC_ERROR)
-    elif action == 'help':
-        _send_result(bot, chat_id, commands.help_answer, parse_mode='HTML')
+    _run_menu_action(bot, storage, chat_id, action)
 
 
 def _make_sender(bot):
