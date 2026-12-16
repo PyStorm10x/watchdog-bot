@@ -55,3 +55,48 @@ jobs:
             cd /opt/watchdog-bot
             docker compose pull
             docker compose up -d
+
+  notify:
+    name: Telegram notification
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick deploy message
+        id: msg
+        run: |
+          PHRASES=(
+            "🐕 Сторож доложил: новый билд уже на посту."
+            "🐾 Деплой прошёл без единого лая. Гав-гав!"
+            "🦴 Бот обновлён, кость выписана. Watchdog доволен."
+            "⚡ Свежий код на проде — Watchdog не спит."
+          )
+          echo "text=${PHRASES[$((RANDOM % ${#PHRASES[@]}))]}" >> "$GITHUB_OUTPUT"
+
+      - name: Send message
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_TO }}
+          token: ${{ secrets.TELEGRAM_TOKEN }}
+          format: markdown
+          message: |
+            ${{ steps.msg.outputs.text }}
+
+            📦 Коммит: `${{ github.sha }}`
+            💬 *${{ github.event.head_commit.message }}*
+            🔗 [Лог деплоя](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+  notify-failure:
+    name: Telegram notification (failure)
+    needs: [deploy]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send message
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_TO }}
+          token: ${{ secrets.TELEGRAM_TOKEN }}
+          message: |
+            🚨 Деплой Bot Watchdog упал!
+            Коммит: ${{ github.sha }}
+            🔗 Разберись тут: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
