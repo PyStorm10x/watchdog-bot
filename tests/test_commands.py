@@ -5,6 +5,7 @@ import pytest
 import commands
 from commands import (
     CommandError,
+    create_reminder,
     create_subscription,
     list_answer,
     reminders_list_answer,
@@ -133,6 +134,48 @@ def test_unsubscribe_unknown(tmp_path):
     storage = Storage(str(tmp_path / 'bot.db'))
     with pytest.raises(CommandError):
         unsubscribe_answer(storage, 1, ['999'])
+    storage.close()
+
+
+def test_create_subscription_returns_keyboard(tmp_path):
+    """Создание подписки возвращает (текст, inline-клавиатуру)."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    result = create_subscription(storage, 1, ['USD', '90'], FakeConfig())
+    assert isinstance(result, tuple) and len(result) == 2
+    text, keyboard = result
+    assert 'Готово' in text
+    assert keyboard is not None
+    assert 'menu:list' in _callbacks(keyboard)
+    storage.close()
+
+
+def test_create_reminder_returns_keyboard(tmp_path):
+    """Создание напоминания возвращает (текст, inline-клавиатуру)."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    result = create_reminder(
+        storage, 1, ['2025-12-20', '14:30', 'Позвонить', 'маме']
+    )
+    assert isinstance(result, tuple) and len(result) == 2
+    text, keyboard = result
+    assert 'Напоминание' in text
+    assert keyboard is not None
+    assert 'menu:reminders' in _callbacks(keyboard)
+    storage.close()
+
+
+def test_unsubscribe_returns_keyboard(tmp_path):
+    """Отписка возвращает (текст, inline-клавиатуру)."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    sub_id = storage.add_subscription(
+        1, 'currency',
+        {'code': 'USD', 'threshold': 90, 'direction': 'above'},
+    )
+    result = unsubscribe_answer(storage, 1, [str(sub_id)])
+    assert isinstance(result, tuple) and len(result) == 2
+    text, keyboard = result
+    assert 'отключено' in text
+    assert keyboard is not None
+    assert 'menu:list' in _callbacks(keyboard)
     storage.close()
 
 
