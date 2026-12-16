@@ -148,14 +148,33 @@ def _start_payload(message):
     return parts[1].strip().lower() if len(parts) > 1 else ''
 
 
+_PAGE_ACTIONS = frozenset(
+    ('list_page', 'reminders_page', 'demo_track', 'demo_remind')
+)
+_CONFIRM_ACTIONS = frozenset((
+    'unsub', 'unsub_confirm', 'unsub_decline',
+    'del_rem', 'del_rem_confirm', 'del_rem_decline',
+))
+
+
 def _run_menu_action(bot, storage, chat_id, action, arg=None,
                      edit_message_id=None):
     """Выполняет действие меню: общее для inline-кнопок и reply-панели.
 
-    action: currency, weather, list, reminders, server, help, home.
+    action: см. _menu_nav / _menu_pages / _menu_confirm.
     arg: опциональный аргумент (номер id, номер страницы).
     edit_message_id: если задан — редактировать это сообщение, иначе — новое.
     """
+    if action in _PAGE_ACTIONS:
+        _menu_pages(bot, storage, chat_id, action, arg, edit_message_id)
+    elif action in _CONFIRM_ACTIONS:
+        _menu_confirm(bot, storage, chat_id, action, arg, edit_message_id)
+    else:
+        _menu_nav(bot, storage, chat_id, action, edit_message_id)
+
+
+def _menu_nav(bot, storage, chat_id, action, edit_message_id):
+    """Навигационные действия меню (currency, weather, list, server, ...)."""
     if action == 'currency':
         _send_result(bot, chat_id, lambda: commands.now_answer(['USD']),
                      edit_message_id=edit_message_id)
@@ -183,8 +202,100 @@ def _run_menu_action(bot, storage, chat_id, action, arg=None,
         _send_result(bot, chat_id, commands.help_answer, parse_mode='HTML',
                      edit_message_id=edit_message_id)
     elif action == 'home':
+        _edit_or_send(bot, chat_id, edit_message_id, START,
+                      reply_markup=_menu_keyboard(), parse_mode='HTML')
+
+
+def _menu_pages(bot, storage, chat_id, action, arg, edit_message_id):
+    """Пагинация списков и CTA-подсказки."""
+    if action == 'list_page':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.list_answer(
+                storage, chat_id, page=int(arg or 1)
+            ),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'reminders_page':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.reminders_list_answer(
+                storage, chat_id, page=int(arg or 1)
+            ),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'demo_track':
         bot.send_message(
-            chat_id, START, reply_markup=_menu_keyboard(), parse_mode='HTML',
+            chat_id,
+            'Пример: /track USD 90 — уведомлю, когда доллар станет '
+            'дороже 90 ₽.',
+        )
+    elif action == 'demo_remind':
+        bot.send_message(
+            chat_id,
+            'Пример: /remind 2026-12-20 14:30 Позвонить маме (время UTC).',
+        )
+
+
+def _confirm_keyboard(action, arg):
+    """Собирает клавиатуру подтверждения destructive-действия."""
+    keyboard = InlineKeyboardMarkup()
+    keyboard.row(
+        InlineKeyboardButton(
+            '✅ Да', callback_data=f'act:{action}_confirm:{arg}',
+        ),
+        InlineKeyboardButton(
+            '❌ Отмена', callback_data=f'act:{action}_decline:{arg}',
+        ),
+    )
+    return keyboard
+
+
+def _show_confirm(bot, chat_id, edit_message_id, text, action, arg):
+    """Показывает вопрос-подтверждение с кнопками Да / Отмена."""
+    keyboard = _confirm_keyboard(action, arg)
+    if edit_message_id:
+        _edit_or_send(bot, chat_id, edit_message_id, text,
+                      reply_markup=keyboard)
+    else:
+        bot.send_message(chat_id, text, reply_markup=keyboard)
+
+
+def _menu_confirm(bot, storage, chat_id, action, arg, edit_message_id):
+    """Подтверждения отключения уведомлений и отмены напоминаний."""
+    if action == 'unsub':
+        _show_confirm(
+            bot, chat_id, edit_message_id,
+            'Отключить уведомление №{0}?'.format(arg), 'unsub', arg,
+        )
+    elif action == 'unsub_confirm':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.unsubscribe_answer(storage, chat_id, [str(arg)]),
+        )
+    elif action == 'unsub_decline':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.list_answer(storage, chat_id),
+            edit_message_id=edit_message_id,
+        )
+    elif action == 'del_rem':
+        _show_confirm(
+            bot, chat_id, edit_message_id,
+            'Отменить напоминание №{0}?'.format(arg), 'del_rem', arg,
+        )
+    elif action == 'del_rem_confirm':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.cancel_reminder_answer(
+                storage, chat_id, [str(arg)]
+            ),
+        )
+    elif action == 'del_rem_decline':
+        _send_result(
+            bot, chat_id,
+            lambda: commands.reminders_list_answer(storage, chat_id),
+            edit_message_id=edit_message_id,
         )
 
 

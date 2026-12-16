@@ -7,6 +7,7 @@ from commands import (
     CommandError,
     create_subscription,
     list_answer,
+    reminders_list_answer,
     unsubscribe_answer,
 )
 from storage import Storage
@@ -132,4 +133,98 @@ def test_unsubscribe_unknown(tmp_path):
     storage = Storage(str(tmp_path / 'bot.db'))
     with pytest.raises(CommandError):
         unsubscribe_answer(storage, 1, ['999'])
+    storage.close()
+
+
+def _callbacks(keyboard):
+    """Возвращает список callback_data из inline-клавиатуры."""
+    return [
+        button.callback_data
+        for row in keyboard.keyboard
+        for button in row
+        if getattr(button, 'callback_data', None)
+    ]
+
+
+def test_list_answer_empty(tmp_path):
+    """Пустой список даёт текст с подсказкой и CTA-кнопку."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    text, keyboard = list_answer(storage, 1)
+    assert 'Попробуйте: /track USD 90' in text
+    assert 'menu:demo_track' in _callbacks(keyboard)
+    storage.close()
+
+
+def test_list_answer_has_unsub_buttons(tmp_path):
+    """В клавиатуре списка есть кнопки отключения по каждой подписке."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    sub_id = storage.add_subscription(
+        1, 'currency',
+        {'code': 'USD', 'threshold': 90, 'direction': 'above'},
+    )
+    text, keyboard = list_answer(storage, 1)
+    assert 'USD' in text
+    assert 'act:unsub:{0}'.format(sub_id) in _callbacks(keyboard)
+    storage.close()
+
+
+def test_list_answer_pagination(tmp_path):
+    """Список разбивается на страницы по 5 и clamp-ится."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    for _ in range(12):
+        storage.add_subscription(
+            1, 'currency',
+            {'code': 'USD', 'threshold': 90, 'direction': 'above'},
+        )
+    text, keyboard = list_answer(storage, 1, page=1)
+    assert '1–5 из 12' in text
+    assert _callbacks(keyboard).count('menu:demo_track') == 1
+    assert 'menu:list_page:2' in _callbacks(keyboard)
+    assert 'menu:list_page:0' not in _callbacks(keyboard)
+    unsub_buttons = [
+        cb for cb in _callbacks(keyboard) if cb.startswith('act:unsub:')
+    ]
+    assert len(unsub_buttons) == 5
+
+    text, keyboard = list_answer(storage, 1, page=2)
+    assert '6–10 из 12' in text
+    assert 'menu:list_page:1' in _callbacks(keyboard)
+    assert 'menu:list_page:3' in _callbacks(keyboard)
+
+    text, keyboard = list_answer(storage, 1, page=3)
+    assert '11–12 из 12' in text
+    assert 'menu:list_page:2' in _callbacks(keyboard)
+    assert 'menu:list_page:4' not in _callbacks(keyboard)
+
+    text, _ = list_answer(storage, 1, page=99)
+    assert '11–12 из 12' in text
+
+    text, _ = list_answer(storage, 1, page=0)
+    assert '1–5 из 12' in text
+    storage.close()
+
+
+def test_reminders_list_answer_pagination(tmp_path):
+    """Напоминания разбиваются на страницы, есть CTA и кнопки отмены."""
+    storage = Storage(str(tmp_path / 'bot.db'))
+    empty_text, empty_kb = reminders_list_answer(storage, 1)
+    assert 'нет активных' in empty_text
+    assert 'menu:demo_remind' in _callbacks(empty_kb)
+
+    for index in range(12):
+        storage.add_reminder(
+            1, 'Задача {0}'.format(index), '2025-12-20T14:30:00+00:00'
+        )
+    text, keyboard = reminders_list_answer(storage, 1, page=1)
+    assert '1–5 из 12' in text
+    assert 'menu:reminders_page:2' in _callbacks(keyboard)
+    del_buttons = [
+        cb for cb in _callbacks(keyboard) if cb.startswith('act:del_rem:')
+    ]
+    assert len(del_buttons) == 5
+
+    text, keyboard = reminders_list_answer(storage, 1, page=3)
+    assert '11–12 из 12' in text
+    assert 'menu:reminders_page:2' in _callbacks(keyboard)
+    assert 'menu:reminders_page:4' not in _callbacks(keyboard)
     storage.close()

@@ -1,12 +1,19 @@
 """Команды бота Bot Watchdog: разбор ввода и формирование ответов."""
 
 import logging
+import math
 from datetime import datetime, timezone
 
 from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from exceptions import BotError
-from messages import EMOJI_LIST, EMOJI_MENU, help_text
+from messages import (
+    EMOJI_ADD,
+    EMOJI_LIST,
+    EMOJI_MENU,
+    EMOJI_REMOVE,
+    help_text,
+)
 from projects import PROJECTS
 from sources import build_source
 
@@ -85,18 +92,74 @@ def create_subscription(storage, chat_id, arguments, config):
     return text, _nav_keyboard('list')
 
 
+def _paginate(items, page, page_size):
+    """Возвращает срез страницы, номер страницы и всего страниц."""
+    total_pages = max(1, math.ceil(len(items) / page_size))
+    try:
+        page = int(page)
+    except (TypeError, ValueError):
+        page = 1
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * page_size
+    return items[start:start + page_size], page, total_pages
+
+
+def _pagination_buttons(page_action, page, total_pages):
+    """Собирает ряд кнопок пагинации: ◀, счётчик, ▶."""
+    buttons = []
+    if page > 1:
+        buttons.append(InlineKeyboardButton(
+            '◀', callback_data=f'menu:{page_action}:{page - 1}',
+        ))
+    buttons.append(InlineKeyboardButton(
+        f'{page}/{total_pages}', callback_data=f'menu:{page_action}:{page}',
+    ))
+    if page < total_pages:
+        buttons.append(InlineKeyboardButton(
+            '▶', callback_data=f'menu:{page_action}:{page + 1}',
+        ))
+    return buttons
+
+
+def _empty_keyboard(example, callback_data):
+    """Собирает inline-клавиатуру для empty state с CTA-кнопкой."""
+    keyboard = InlineKeyboardMarkup()
+    keyboard.row(InlineKeyboardButton(
+        f'{EMOJI_ADD} Пример: {example}', callback_data=callback_data,
+    ))
+    return keyboard
+
+
 def list_answer(storage, chat_id, page=1, page_size=5):
-    """Возвращает список уведомлений пользователя."""
+    """Возвращает список уведомлений с inline-действиями и пагинацией."""
     subscriptions = storage.list_subscriptions(chat_id)
     if not subscriptions:
-        return ('У вас пока нет уведомлений.\nПример: /track USD 90', None)
-    lines = ['Ваши уведомления:']
-    for sub in subscriptions:
+        return (
+            'У вас пока нет уведомлений.\nПопробуйте: /track USD 90',
+            _empty_keyboard('/track USD 90', 'menu:demo_track'),
+        )
+    items, page, total_pages = _paginate(subscriptions, page, page_size)
+    first = (page - 1) * page_size + 1
+    last = first + len(items) - 1
+    lines = ['Ваши уведомления ({0}–{1} из {2}):'.format(
+        first, last, len(subscriptions)
+    )]
+    keyboard = InlineKeyboardMarkup()
+    for sub in items:
         lines.append('№{0} — {1}'.format(
             sub['id'],
             describe_subscription(sub['source_type'], sub['params']),
         ))
-    return '\n'.join(lines), None
+        keyboard.row(InlineKeyboardButton(
+            f'{EMOJI_REMOVE} Отключить №{sub["id"]}',
+            callback_data='act:unsub:{0}'.format(sub['id']),
+        ))
+    if total_pages > 1:
+        keyboard.row(*_pagination_buttons('list_page', page, total_pages))
+    keyboard.row(InlineKeyboardButton(
+        f'{EMOJI_ADD} Новое', callback_data='menu:demo_track',
+    ))
+    return '\n'.join(lines), keyboard
 
 
 def unsubscribe_answer(storage, chat_id, arguments):
@@ -247,17 +310,37 @@ def create_reminder(storage, chat_id, arguments):
 
 
 def reminders_list_answer(storage, chat_id, page=1, page_size=5):
-    """Возвращает список активных напоминаний пользователя."""
+    """Возвращает список напоминаний с inline-действиями и пагинацией."""
     reminders = storage.list_reminders(chat_id, only_pending=True)
     if not reminders:
-        return ('У вас нет активных напоминаний.\n'
-                'Пример: /remind 2025-12-20 14:30 Позвонить маме', None)
-    lines = ['Ваши напоминания (время UTC):']
-    for r in reminders:
+        return (
+            'У вас нет активных напоминаний.\n'
+            'Попробуйте: /remind 2026-12-20 14:30 Позвонить маме',
+            _empty_keyboard('/remind', 'menu:demo_remind'),
+        )
+    items, page, total_pages = _paginate(reminders, page, page_size)
+    first = (page - 1) * page_size + 1
+    last = first + len(items) - 1
+    lines = ['Ваши напоминания ({0}–{1} из {2}, время UTC):'.format(
+        first, last, len(reminders)
+    )]
+    keyboard = InlineKeyboardMarkup()
+    for r in items:
         lines.append('№{0} — {1}: {2}'.format(
             r['id'], r['remind_at'], r['text']
         ))
-    return '\n'.join(lines), None
+        keyboard.row(InlineKeyboardButton(
+            f'{EMOJI_REMOVE} Отменить №{r["id"]}',
+            callback_data='act:del_rem:{0}'.format(r['id']),
+        ))
+    if total_pages > 1:
+        keyboard.row(*_pagination_buttons(
+            'reminders_page', page, total_pages,
+        ))
+    keyboard.row(InlineKeyboardButton(
+        f'{EMOJI_ADD} Новое', callback_data='menu:demo_remind',
+    ))
+    return '\n'.join(lines), keyboard
 
 
 def cancel_reminder_answer(storage, chat_id, arguments):
