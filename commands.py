@@ -27,6 +27,8 @@ class CommandError(BotError):
     """Некорректный ввод пользователя в команде."""
 
 
+# Схема callback_data: <namespace>:<action>[:<arg>], ≤ 64 байт.
+# menu:* — навигация (edit-in-place), act:* — действия (новое сообщение).
 def projects_keyboard():
     """Возвращает inline-клавиатуру со ссылками на проекты сервера."""
     keyboard = InlineKeyboardMarkup()

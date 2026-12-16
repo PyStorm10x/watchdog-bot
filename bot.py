@@ -14,10 +14,12 @@ import logging
 import signal
 import sys
 import threading
+import time
 
 import telebot
 from telebot import util
 from telebot.types import (
+    BotCommand,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -48,6 +50,45 @@ logger = create_logger(__name__)
 
 REMINDER_TICK_INTERVAL = 30
 
+_CALLBACK_COOLDOWN = 1.0
+_recent_callbacks = {}
+
+
+def _is_duplicate_callback(chat_id, data):
+    """True, если тот же callback уже был < _CALLBACK_COOLDOWN сек назад."""
+    key = (chat_id, data)
+    now = time.monotonic()
+    last = _recent_callbacks.get(key, 0.0)
+    if now - last < _CALLBACK_COOLDOWN:
+        return True
+    _recent_callbacks[key] = now
+    if len(_recent_callbacks) > 1000:
+        for old_key in list(_recent_callbacks):
+            if now - _recent_callbacks[old_key] > 60:
+                del _recent_callbacks[old_key]
+    return False
+
+
+def _register_commands(bot):
+    """Регистрирует список команд в нативном меню Telegram (☰)."""
+    try:
+        bot.set_my_commands([
+            BotCommand('start', '🏠 Главное меню'),
+            BotCommand('menu', '🏠 Главное меню'),
+            BotCommand('help', '❓ Справка'),
+            BotCommand('now', '💱 Мгновенное значение (/now USD)'),
+            BotCommand('track', '🔔 Уведомление (/track USD 90)'),
+            BotCommand('list', '📋 Мои уведомления'),
+            BotCommand('unsubscribe', '❌ Отключить уведомление'),
+            BotCommand(
+                'remind', '⏰ Напоминание (/remind 2026-12-20 14:30 Текст)'
+            ),
+            BotCommand('reminders', '📋 Мои напоминания'),
+            BotCommand('cancel_reminder', '❌ Отменить напоминание'),
+        ])
+    except Exception as error:
+        logger.debug('Не удалось установить меню команд: %s', error)
+
 
 def _arguments(message):
     """Возвращает аргументы команды из текста сообщения."""
@@ -77,7 +118,7 @@ def _reply_keyboard():
         input_field_placeholder='Выберите действие или введите команду…',
     )
     keyboard.row(
-        KeyboardButton('💱 Курс'),
+        KeyboardButton('💱 Валюта'),
         KeyboardButton('🌤 Погода'),
     )
     keyboard.row(
@@ -89,12 +130,22 @@ def _reply_keyboard():
 
 
 MENU_BUTTONS = {
-    '💱 Курс': 'currency',
+    '💱 Валюта': 'currency',
     '🌤 Погода': 'weather',
     '🔔 Уведомления': 'list',
     '❓ Помощь': 'help',
     '🏠 Меню': 'home',
 }
+
+_DEEP_LINK_ACTIONS = frozenset(
+    ('currency', 'weather', 'server', 'help', 'list', 'reminders')
+)
+
+
+def _start_payload(message):
+    """Возвращает payload deep-link'а из текста /start <payload>."""
+    parts = (message.text or '').split(maxsplit=1)
+    return parts[1].strip().lower() if len(parts) > 1 else ''
 
 
 def _run_menu_action(bot, storage, chat_id, action, arg=None,
@@ -186,28 +237,52 @@ def _send_result(bot, chat_id, producer, parse_mode=None,
                       parse_mode=parse_mode)
 
 
+def _handle_start(bot, storage, message):
+    """Обрабатывает /start: deep-link payload или обычное приветствие."""
+    payload = _start_payload(message)
+    if payload in _DEEP_LINK_ACTIONS:
+        _run_menu_action(bot, storage, message.chat.id, payload)
+        return
+    bot.send_message(
+        message.chat.id,
+        START,
+        reply_markup=_reply_keyboard(),
+        parse_mode='HTML',
+    )
+    bot.send_message(
+        message.chat.id,
+        'Или выберите действие кнопкой:',
+        reply_markup=_menu_keyboard(),
+    )
+
+
 def register_handlers(bot, storage, config):
     """Регистрирует обработчики команд и кнопок."""
 
     @bot.message_handler(commands=['start'])
     def handle_start(message):
-        bot.send_message(
-            message.chat.id,
-            START,
-            reply_markup=_reply_keyboard(),
-            parse_mode='HTML',
-        )
-        bot.send_message(
-            message.chat.id,
-            'Или выберите действие кнопкой:',
-            reply_markup=_menu_keyboard(),
-        )
+        _handle_start(bot, storage, message)
+
+    @bot.message_handler(commands=['menu'])
+    def handle_menu(message):
+        _run_menu_action(bot, storage, message.chat.id, 'home')
 
     @bot.message_handler(commands=['help'])
     def handle_help(message):
         _send_result(
             bot, message.chat.id, commands.help_answer, parse_mode='HTML'
         )
+
+    _register_subscription_handlers(bot, storage, config)
+    _register_reminder_handlers(bot, storage)
+
+    @bot.callback_query_handler(func=lambda call: True)
+    def handle_callback(call):
+        _handle_callback(bot, storage, call)
+
+
+def _register_subscription_handlers(bot, storage, config):
+    """Регистрирует обработчики подписок: /now, /track, /list, /unsubscribe."""
 
     @bot.message_handler(commands=['now'])
     def handle_now(message):
@@ -241,21 +316,6 @@ def register_handlers(bot, storage, config):
             ),
         )
 
-    @bot.message_handler(
-        func=lambda message: bool(message.text)
-        and message.text in MENU_BUTTONS
-    )
-    def handle_menu_button(message):
-        _run_menu_action(
-            bot, storage, message.chat.id, MENU_BUTTONS[message.text]
-        )
-
-    _register_reminder_handlers(bot, storage)
-
-    @bot.callback_query_handler(func=lambda call: True)
-    def handle_callback(call):
-        _handle_callback(bot, storage, call)
-
 
 def _register_reminder_handlers(bot, storage):
     """Регистрирует обработчики команд напоминаний."""
@@ -286,15 +346,33 @@ def _register_reminder_handlers(bot, storage):
         )
 
 
+def _parse_callback_data(data):
+    """Разбирает callback_data по схеме <namespace>:<action>[:<arg>]."""
+    parts = (data or '').split(':')
+    namespace = parts[0]
+    action = parts[1] if len(parts) > 1 else ''
+    arg = parts[2] if len(parts) > 2 else None
+    return namespace, action, arg
+
+
 def _handle_callback(bot, storage, call):
     """Обрабатывает нажатия кнопок меню."""
     chat_id = call.message.chat.id
+    data = call.data or ''
+    if _is_duplicate_callback(chat_id, data):
+        try:
+            bot.answer_callback_query(call.id, text='⏳ Уже обрабатываю…')
+        except Exception:
+            pass
+        return
+    namespace, action, arg = _parse_callback_data(data)
+    edit_id = call.message.message_id if namespace == 'menu' else None
     try:
         bot.answer_callback_query(call.id)
     except Exception as error:
         logger.debug('Не удалось ответить на callback: %s', error)
-    action = (call.data or '').split(':')[-1]
-    _run_menu_action(bot, storage, chat_id, action)
+    _run_menu_action(bot, storage, chat_id, action, arg=arg,
+                     edit_message_id=edit_id)
 
 
 def _make_sender(bot):
@@ -375,6 +453,7 @@ def main():
     )
     storage = Storage(config.db_path)
     bot = telebot.TeleBot(token=config.telegram_token)
+    _register_commands(bot)
     register_handlers(bot, storage, config)
     scheduler = Scheduler(storage, config, sender=_make_sender(bot))
     stop_event = threading.Event()
