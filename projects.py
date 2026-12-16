@@ -20,9 +20,19 @@ class Project:
 
 PROJECTS = (
     Project(
+        name='Watchdog',
+        url='https://t.me/staholos_bot',
+        # health_url='https://t.me/staholos_bot/health',
+    ),
+    Project(
         name='InfraSentinel',
         url='https://infrasentineldev.duckdns.org/',
         # health_url='https://infrasentineldev.duckdns.org/health',
+    ),
+    Project(
+        name='Foodgram',
+        url='https://foodgramdev.duckdns.org/',
+        # health_url='https://foodgramdev.duckdns.org/health',
     ),
     # Project(name='...', url='https://...'),
 )
