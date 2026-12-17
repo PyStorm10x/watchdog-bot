@@ -25,6 +25,11 @@ PROJECTS = (
         # health_url='https://t.me/staholos_bot/health',
     ),
     Project(
+        name='Consierge',
+        url='https://t.me/pysupport_bot',
+        # health_url='https://t.me/pysupport_bot/health',
+    ),
+    Project(
         name='InfraSentinel',
         url='https://infrasentineldev.duckdns.org/',
         # health_url='https://infrasentineldev.duckdns.org/health',
